@@ -1,9 +1,14 @@
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router as api_router
 from app.core.config import Settings, get_settings
+from app.web.routes import router as web_router
+
+STATIC_DIR = Path(__file__).resolve().parent / "web" / "static"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -36,7 +41,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def root_health() -> dict[str, str]:
         return {"status": "ok", "service": cfg.app_name}
 
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(api_router)
+    app.include_router(web_router)
     return app
 
 
