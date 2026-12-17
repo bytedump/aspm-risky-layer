@@ -16,7 +16,7 @@
 - [x] Repository bootstrap, security policies, architecture docs, and toolchain config
 - [x] Database models & Alembic migrations (TDD)
 - [x] Universal SARIF 2.1.0 + native scanner parsers & deterministic deduplication (TDD)
-- [ ] Contextual risk scoring & deterministic Quality Gate engine (TDD)
+- [x] Contextual risk scoring & deterministic Quality Gate engine (TDD)
 - [ ] Auth, RBAC, 2FA (TOTP + Email OTP), CSRF, rate limiting, audit & storage retention (TDD)
 - [ ] Pluggable AI triage layer (`Mock`, `Ollama`, `Gemini`) & job queue (TDD)
 - [ ] REST API, GitHub Events/Webhooks & HTMX + Jinja2 Security Console
