@@ -20,5 +20,5 @@
 - [x] Auth, RBAC, 2FA (TOTP + Email OTP), CSRF, rate limiting, audit & storage retention (TDD)
 - [x] Pluggable AI triage layer (`Mock`, `Ollama`, `Gemini`) & job queue (TDD)
 - [x] REST API, GitHub Events/Webhooks & HTMX + Jinja2 Security Console
-- [ ] Reusable GitHub Actions workflows, hardened Dockerfile, Compose & `scripts/seed_demo.py`
+- [x] Reusable GitHub Actions workflows, hardened Dockerfile, Compose & `scripts/seed_demo.py`
 - [ ] End-to-end verification (pytest, ruff, mypy, bandit, live Docker + Postgres) & GitHub publication

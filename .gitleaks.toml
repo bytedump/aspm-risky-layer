@@ -1,0 +1,11 @@
+title = "ASPM Risky Layer Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic secret-redaction test fixtures and standalone demo seed data"
+paths = [
+    '''^tests/''',
+    '''^scripts/seed_demo\.py$''',
+]
