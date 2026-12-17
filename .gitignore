@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+*.egg-info/
+dist/
+build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# OS / Desktop metadata
+.directory
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

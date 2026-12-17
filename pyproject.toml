@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aspm-risky-layer"
+version = "0.1.0"
+description = "Intranet-ready Application Security Posture Management (ASPM) platform with deterministic Quality Gates and pluggable AI triage."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "sqlalchemy>=2.0.36,<3.0.0",
+    "psycopg[binary]>=3.2.0,<4.0.0",
+    "alembic>=1.14.0,<2.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "pydantic-settings>=2.6.0,<3.0.0",
+    "jinja2>=3.1.4,<4.0.0",
+    "python-multipart>=0.0.17,<1.0.0",
+    "argon2-cffi>=23.1.0,<26.0.0",
+    "pyotp>=2.9.0,<3.0.0",
+    "segno>=1.6.1,<2.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "itsdangerous>=2.2.0,<3.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<9.0.0",
+    "pytest-cov>=6.0.0,<7.0.0",
+    "ruff>=0.8.0,<1.0.0",
+    "mypy>=1.13.0,<2.0.0",
+    "bandit>=1.8.0,<2.0.0",
+    "pip-audit>=2.7.0,<3.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "B", "S", "UP", "C4"]
+ignore = ["S101", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S107", "S311", "E501"]
+"scripts/**" = ["S105", "S106", "E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "unit: fast isolated unit tests",
+    "integration: tests exercising database and HTTP API",
+]
+
+[tool.bandit]
+exclude_dirs = ["tests", "scripts", ".venv"]
+skips = ["B101"]
