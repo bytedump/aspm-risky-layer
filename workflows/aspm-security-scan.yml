@@ -1,0 +1,106 @@
+# Drop-in workflow for target repositories integrating with ASPM Risky Layer.
+# Copy into your target repository at `.github/workflows/aspm-security-scan.yml`
+# and configure GitHub Actions Secrets:
+#   - ASPM_URL   (e.g. https://aspm.corp.local when using a Self-Hosted Runner)
+#   - ASPM_TOKEN (scoped ingestion token generated in ASPM Risky Layer)
+
+name: ASPM Risky Layer — Comprehensive Security Pipeline
+
+on:
+  push:
+    branches: ["main", "develop"]
+  pull_request:
+    branches: ["main"]
+  release:
+    types: [published]
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  security-scanners:
+    name: SAST, SCA/SBOM, Secrets, Container & IaC -> ASPM Risky Layer
+    # Switch to `self-hosted` for closed corporate intranets (recommended)
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare report output directory
+        run: mkdir -p .aspm-reports
+
+      - name: 1. Secrets Scan (Gitleaks JSON)
+        continue-on-error: true
+        run: |
+          if command -v gitleaks >/dev/null 2>&1; then
+            gitleaks detect --source . --report-format json --report-path .aspm-reports/gitleaks.json --no-banner --exit-code 0
+          fi
+
+      - name: 2. SAST Scan (Semgrep SARIF)
+        continue-on-error: true
+        run: |
+          if command -v semgrep >/dev/null 2>&1; then
+            semgrep scan --config auto --sarif --output .aspm-reports/semgrep.sarif . || true
+          fi
+
+      - name: 3. Python SAST Scan (Bandit SARIF)
+        continue-on-error: true
+        run: |
+          if command -v bandit >/dev/null 2>&1; then
+            bandit -r . -f sarif -o .aspm-reports/bandit.sarif || true
+          fi
+
+      - name: 4. SCA, Container, IaC & SBOM Scan (Trivy JSON + CycloneDX)
+        continue-on-error: true
+        run: |
+          if command -v trivy >/dev/null 2>&1; then
+            trivy fs --scanners vuln,misconfig,secret --format json -o .aspm-reports/trivy-fs.json . || true
+            trivy fs --format cyclonedx -o .aspm-reports/sbom.cdx.json . || true
+            if [ -f Dockerfile ]; then
+              docker build -t target-app:aspm-scan . && \
+              trivy image --format json -o .aspm-reports/trivy-image.json target-app:aspm-scan || true
+            fi
+          fi
+
+      - name: 5. Dockerfile Best Practices (Hadolint JSON)
+        continue-on-error: true
+        run: |
+          if [ -f Dockerfile ] && command -v hadolint >/dev/null 2>&1; then
+            hadolint -f json Dockerfile > .aspm-reports/hadolint.json || true
+          fi
+
+      - name: 6. IaC Scan (Checkov SARIF)
+        continue-on-error: true
+        run: |
+          if command -v checkov >/dev/null 2>&1; then
+            checkov -d . -o sarif --output-file-path .aspm-reports/checkov --soft-fail || true
+          fi
+
+      - name: 7. Submit Reports to ASPM Risky Layer & Enforce Deterministic Quality Gate
+        env:
+          ASPM_URL: ${{ secrets.ASPM_URL }}
+          ASPM_TOKEN: ${{ secrets.ASPM_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          GATE_FAILED=0
+          for report in .aspm-reports/*.sarif .aspm-reports/*.json; do
+            [ -f "$report" ] || continue
+            echo "Submitting $report to ASPM Risky Layer..."
+            python3 scripts/aspm_ci_client.py \
+              --aspm-url "$ASPM_URL" \
+              --token "$ASPM_TOKEN" \
+              --repo "${{ github.repository }}" \
+              --commit-sha "${{ github.sha }}" \
+              --branch "${{ github.ref_name }}" \
+              --actor "${{ github.actor }}" \
+              ${PR_NUMBER:+--pr-number "$PR_NUMBER"} \
+              --report "$report" \
+              --comment-out .aspm-reports/pr-comment.md || GATE_FAILED=1
+          done
+          exit $GATE_FAILED
