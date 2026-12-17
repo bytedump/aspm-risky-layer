@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Admin, Storage &amp; Audit — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Administration, Storage Health &amp; Audit Trail</h1>
+    <p class="subtitle">Monitor database/disk usage, configure raw payload retention policies, provision intranet accounts, and review audit logs.</p>
+  </div>
+</div>
+
+{% for alert in storage.alerts %}
+<div class="alert alert-warn">{{ alert }}</div>
+{% endfor %}
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Database ({{ storage.db_dialect }})</div>
+    <div class="kpi-value">{{ storage.db_size_mb }} MB</div>
+    <div class="muted" style="font-size:0.78rem;">Alert threshold: {{ storage.db_alert_threshold_mb }} MB</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Host Disk Usage</div>
+    <div class="kpi-value">{{ storage.disk_used_percent }}%</div>
+    <div class="muted" style="font-size:0.78rem;">{{ storage.disk_free_gb }} GB free / {{ storage.disk_total_gb }} GB (alert &ge; {{ storage.disk_alert_threshold_percent }}%)</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Stored Raw Payloads</div>
+    <div class="kpi-value">{{ storage.scans_with_raw_payload }}</div>
+    <div class="muted" style="font-size:0.78rem;">{{ storage.raw_payload_mb }} MB across {{ storage.total_scans }} scans</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">AI Provider Mode</div>
+    <div class="kpi-value" style="font-size:1.3rem;">{{ ai_provider }}</div>
+    <div class="muted" style="font-size:0.78rem;">External AI: {{ 'Allowed' if ai_allow_external else 'Blocked (Zero-Data-Leak)' }}</div>
+  </div>
+</div>
+
+{% if user.role == 'admin' %}
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Data Retention &amp; Alert Thresholds</h2>
+    <form method="post" action="/admin/retention">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <label>Raw SARIF/JSON Payload Retention (Days)
+        <input type="number" name="raw_payload_retention_days" value="{{ storage.retention_days }}" min="1" max="3650" required />
+      </label>
+      <label>Auto-Purge Expired Raw Payloads
+        <select name="auto_purge_enabled">
+          <option value="true" {% if storage.auto_purge_enabled %}selected{% endif %}>Enabled (automatic)</option>
+          <option value="false" {% if not storage.auto_purge_enabled %}selected{% endif %}>Disabled (manual only)</option>
+        </select>
+      </label>
+      <label>Disk Alert Threshold (%)
+        <input type="number" name="disk_alert_threshold_percent" value="{{ storage.disk_alert_threshold_percent }}" min="10" max="99" required />
+      </label>
+      <label>Database Size Alert Threshold (MB)
+        <input type="number" name="db_alert_threshold_mb" value="{{ storage.db_alert_threshold_mb }}" min="64" max="1048576" required />
+      </label>
+      <button type="submit" class="btn btn-primary">Save Retention Policy</button>
+    </form>
+    <form method="post" action="/admin/retention/purge" style="margin-top:12px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="btn btn-danger">Purge Expired Raw Payloads Now</button>
+      {% if storage.last_purge_at %}
+      <span class="muted" style="font-size:0.8rem; margin-left:8px;">Last purge: {{ storage.last_purge_at }} ({{ storage.last_purged_scans_count }} scans)</span>
+      {% endif %}
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Provision Intranet User Account</h2>
+    <form method="post" action="/admin/users">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <label>Username <input type="text" name="username" required minlength="3" /></label>
+      <label>Full Name <input type="text" name="full_name" required minlength="2" /></label>
+      <label>Corporate Email <input type="email" name="email" required /></label>
+      <label>Temporary Password (min 10 chars) <input type="password" name="password" required minlength="10" /></label>
+      <label>Role (RBAC)
+        <select name="role">
+          <option value="developer">developer (assigned repos only)</option>
+          <option value="appsec">appsec (all repos + approve exceptions)</option>
+          <option value="admin">admin (full platform control)</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary">Create User</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Registered Users</h2>
+  <table>
+    <thead><tr><th>Username</th><th>Full Name</th><th>Email</th><th>Role</th><th>2FA</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td><strong>{{ u.username }}</strong></td>
+        <td>{{ u.full_name }}</td>
+        <td>{{ u.email }}</td>
+        <td><span class="badge badge-low">{{ u.role }}</span></td>
+        <td><span class="badge badge-info">{{ u.two_factor_method }}</span></td>
+        <td><span class="badge badge-{{ 'pass' if u.is_active else 'fail' }}">{{ 'active' if u.is_active else 'disabled' }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Security Audit Log (Latest 50)</h2>
+  <table>
+    <thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Target</th><th>IP</th><th>Details</th></tr></thead>
+    <tbody>
+      {% for a in audit_logs %}
+      <tr>
+        <td class="muted mono">{{ a.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+        <td><strong>{{ a.actor_username }}</strong></td>
+        <td class="mono">{{ a.action }}</td>
+        <td class="mono">{{ a.target_type }}{% if a.target_id %} #{{ a.target_id }}{% endif %}</td>
+        <td class="mono">{{ a.ip_address }}</td>
+        <td class="muted mono" style="font-size:0.78rem;">{{ a.details_json[:100] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

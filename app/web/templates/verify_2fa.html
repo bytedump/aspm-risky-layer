@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}2FA Verification — ASPM Risky Layer{% endblock %}
+{% block auth_content %}
+<h1 style="margin-top:0;">Two-Factor Verification</h1>
+<p class="subtitle" style="margin-bottom:16px;">
+  {% if method == 'totp' %}
+    Enter the 6-digit code from your Authenticator App (or a one-time recovery code).
+  {% else %}
+    Enter the 6-digit verification code sent to your corporate email.
+  {% endif %}
+</p>
+<form method="post" action="/login/2fa">
+  <label>Verification Code
+    <input type="text" name="code" required autofocus placeholder="123456" />
+  </label>
+  <button type="submit" class="btn btn-primary" style="width:100%; margin-top:6px;">Verify &amp; Continue</button>
+</form>
+<p style="margin-top:14px; font-size:0.84rem;"><a href="/login">&larr; Back to login</a></p>
+{% endblock %}

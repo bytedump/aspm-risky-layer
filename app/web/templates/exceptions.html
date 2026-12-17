@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Risk Exceptions — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Risk-Acceptance Exceptions</h1>
+    <p class="subtitle">Formal exception workflow requiring justification, expiration date, and approval by a separate AppSec/Admin reviewer.</p>
+  </div>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Finding</th><th>Status</th><th>Justification</th><th>Expires (UTC)</th><th>Decision</th></tr>
+    </thead>
+    <tbody>
+      {% for exc in exceptions %}
+      <tr>
+        <td class="mono">#{{ exc.id }}</td>
+        <td><a href="/findings/{{ exc.finding_id }}"><strong>#{{ exc.finding_id }} — {{ exc.finding.title[:60] }}</strong></a></td>
+        <td><span class="badge badge-{{ exc.status }}">{{ exc.status }}</span></td>
+        <td>{{ exc.justification }}{% if exc.decision_note %}<div class="muted" style="font-size:0.8rem;">Note: {{ exc.decision_note }}</div>{% endif %}</td>
+        <td class="mono">{{ exc.expires_at.strftime('%Y-%m-%d') }}</td>
+        <td>
+          {% if exc.status == 'pending' and user.role in ['admin', 'appsec'] and exc.requested_by_id != user.id %}
+          <form method="post" action="/exceptions/{{ exc.id }}/decide" style="display:flex; gap:6px; flex-wrap:wrap;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <input type="text" name="decision_note" placeholder="Review note" style="max-width:150px; margin:0;" />
+            <button type="submit" name="decision" value="approved" class="btn btn-primary btn-sm">Approve</button>
+            <button type="submit" name="decision" value="rejected" class="btn btn-danger btn-sm">Reject</button>
+          </form>
+          {% elif exc.status == 'pending' and exc.requested_by_id == user.id %}
+          <span class="muted">Awaiting peer AppSec/Admin</span>
+          {% else %}
+          <span class="muted">{{ exc.status }}</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No risk-acceptance exceptions submitted yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
