@@ -17,5 +17,6 @@ htmlcov
 .directory
 tests
 docs
-scripts
+scripts/*
+!scripts/entrypoint.sh
 workflows
