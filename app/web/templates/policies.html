@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Quality Gate Rules — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Deterministic Quality Gate Rules</h1>
+    <p class="subtitle">Firewall/SIEM-style ordered rules evaluated top-to-bottom (first match wins). AI never overrides these policies.</p>
+  </div>
+</div>
+
+{% for policy in policies %}
+<div class="card">
+  <div class="page-header" style="margin-bottom:10px;">
+    <div>
+      <h2>{{ policy.name }} {% if policy.is_default %}<span class="badge badge-pass">Default</span>{% endif %}</h2>
+      <p class="muted" style="margin:0; font-size:0.86rem;">
+        {{ policy.description }} · Baseline Mode: <strong>{{ 'Enabled (only new findings block)' if policy.baseline_mode else 'Disabled (all findings evaluated)' }}</strong>
+      </p>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>Priority</th><th>Action</th><th>Rule Name</th><th>Category</th><th>Min Severity</th><th>File Pattern</th><th>Scope</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for rule in policy.rules %}
+      <tr>
+        <td class="mono">{{ rule.priority }}</td>
+        <td><span class="badge badge-{{ rule.action }}">{{ rule.action }}</span></td>
+        <td><strong>{{ rule.name }}</strong>{% if rule.require_kev %} <span class="badge badge-critical">KEV</span>{% endif %}</td>
+        <td><span class="badge badge-info">{{ rule.category }}</span></td>
+        <td><span class="badge badge-{{ rule.min_severity }}">{{ rule.min_severity }}</span></td>
+        <td class="mono">{{ rule.file_pattern or '*' }}</td>
+        <td>{{ 'New only' if rule.new_only else 'All (even baseline)' }}</td>
+        <td>
+          {% if user.role in ['admin', 'appsec'] %}
+          <form method="post" action="/policies/rules/{{ rule.id }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if user.role in ['admin', 'appsec'] %}
+  <h3 style="margin-top:18px;">Add Firewall-Style Gate Rule</h3>
+  <form method="post" action="/policies/{{ policy.id }}/rules" class="form-inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label>Priority
+      <input type="number" name="priority" value="25" min="1" max="1000" required />
+    </label>
+    <label>Rule Name
+      <input type="text" name="name" required placeholder="Block .env secrets immediately" />
+    </label>
+    <label>Action
+      <select name="action">
+        <option value="block">BLOCK</option>
+        <option value="warn">WARN</option>
+        <option value="ignore">IGNORE</option>
+      </select>
+    </label>
+    <label>Category
+      <select name="category">
+        {% for c in ['any', 'secrets', 'sast', 'sca', 'container', 'iac', 'dast', 'sbom'] %}
+        <option value="{{ c }}">{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Min Severity
+      <select name="min_severity">
+        {% for s in ['info', 'low', 'medium', 'high', 'critical'] %}
+        <option value="{{ s }}" {% if s == 'high' %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>File Glob (optional)
+      <input type="text" name="file_pattern" placeholder="*.env* or Dockerfile*" />
+    </label>
+    <label>New Only
+      <select name="new_only">
+        <option value="true" selected>New only</option>
+        <option value="false">All findings</option>
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">Add Rule</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}

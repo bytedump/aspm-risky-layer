@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Overview &amp; Posture — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Security Posture Overview</h1>
+    <p class="subtitle">Unified Git/GitHub activity, prioritized findings, deterministic Quality Gates, and optional AI pre-triage.</p>
+  </div>
+  <div>
+    <span class="badge badge-{{ storage.status }}">Storage: {{ storage.status }} ({{ storage.db_size_mb }} MB DB / {{ storage.disk_used_percent }}% Disk)</span>
+  </div>
+</div>
+
+{% for alert in storage.alerts %}
+<div class="alert alert-warn">{{ alert }}</div>
+{% endfor %}
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Open Critical / High</div>
+    <div class="kpi-value" style="color:var(--crit);">{{ stats.critical }} <span style="font-size:1.1rem; color:var(--high);">/ {{ stats.high }}</span></div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Open Medium / Low</div>
+    <div class="kpi-value" style="color:var(--med);">{{ stats.medium }} <span style="font-size:1.1rem; color:var(--low);">/ {{ stats.low }}</span></div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Tracked Repositories</div>
+    <div class="kpi-value">{{ stats.repositories }}</div>
+  </div>
+  <div class="card" style="margin-bottom:0;">
+    <div class="kpi-label">Pending Risk Exceptions</div>
+    <div class="kpi-value" style="color:var(--accent);">{{ stats.pending_exceptions }}</div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <div class="page-header" style="margin-bottom:10px;">
+      <h2>Top Prioritized Findings (By Risk Score)</h2>
+      <a href="/findings" class="btn btn-sm">View all</a>
+    </div>
+    {% if top_findings %}
+    <table>
+      <thead>
+        <tr><th>Score</th><th>Severity</th><th>Finding</th><th>Category</th><th>AI Pre-Triage</th></tr>
+      </thead>
+      <tbody>
+        {% for f in top_findings %}
+        <tr>
+          <td><strong>{{ "%.1f"|format(f.risk_score) }}</strong></td>
+          <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+          <td>
+            <a href="/findings/{{ f.id }}"><strong>{{ f.title[:65] }}</strong></a>
+            <div class="muted mono" style="font-size:0.78rem;">{{ f.repository.full_name }} · {{ f.file_path[:40] }}</div>
+          </td>
+          <td><span class="badge badge-info">{{ f.category }}</span></td>
+          <td>
+            {% if f.ai_triages %}
+              <span class="badge badge-low">{{ f.ai_triages[0].verdict }}</span>
+            {% else %}
+              <span class="muted">Raw only</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No open findings yet. Configure a GitHub Actions workflow or run <code>scripts/seed_demo.py</code> to test.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="page-header" style="margin-bottom:10px;">
+      <h2>Recent Git &amp; Actions Activity</h2>
+      <a href="/events" class="btn btn-sm">View all</a>
+    </div>
+    {% if recent_events %}
+    <table>
+      <thead>
+        <tr><th>Type</th><th>Repository / Ref</th><th>Actor</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for ev in recent_events %}
+        <tr>
+          <td><span class="badge badge-info">{{ ev.event_type }}</span></td>
+          <td>
+            <strong>{{ ev.title[:55] or ev.action }}</strong>
+            <div class="muted mono" style="font-size:0.78rem;">
+              {{ ev.repository.full_name }}
+              {% if ev.branch %}· {{ ev.branch }}{% endif %}
+              {% if ev.pr_number %}· PR #{{ ev.pr_number }}{% endif %}
+              {% if ev.tag_name %}· {{ ev.tag_name }}{% endif %}
+            </div>
+            {% if ev.error_summary %}
+            <div style="color:#fca5a5; font-size:0.78rem;">{{ ev.error_summary[:90] }}</div>
+            {% endif %}
+          </td>
+          <td>{{ ev.actor }}</td>
+          <td><span class="badge badge-{{ ev.status }}">{{ ev.status }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No Git/GitHub events recorded yet.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>Recent Security Scans &amp; Deterministic Quality Gates</h2>
+  {% if recent_scans %}
+  <table>
+    <thead>
+      <tr><th>Scan</th><th>Repository</th><th>Scanner</th><th>Branch / PR</th><th>Findings (New)</th><th>Quality Gate</th><th>Completed</th></tr>
+    </thead>
+    <tbody>
+      {% for s in recent_scans %}
+      <tr>
+        <td class="mono">#{{ s.id }}</td>
+        <td>{{ s.repository.full_name }}</td>
+        <td><strong>{{ s.tool_name }}</strong> <span class="badge badge-info">{{ s.category }}</span></td>
+        <td class="mono">{{ s.branch }}{% if s.pr_number %} (PR #{{ s.pr_number }}){% endif %}</td>
+        <td>{{ s.findings_total }} ({{ s.findings_new }} new)</td>
+        <td><span class="badge badge-{{ s.gate_status }}">{{ s.gate_status }}</span></td>
+        <td class="muted">{{ s.completed_at.strftime('%Y-%m-%d %H:%M UTC') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No scans ingested yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

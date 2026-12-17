@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Repositories &amp; Tokens — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Repositories &amp; Ingestion Tokens</h1>
+    <p class="subtitle">Manage monitored repositories, asset criticality/exposure context, and scoped SHA-256 hashed CI/CD tokens.</p>
+  </div>
+</div>
+
+{% if newly_created_token %}
+<div class="alert alert-success">
+  <strong>Copy your new Ingestion Token now — it will never be shown again!</strong>
+  <pre style="margin-top:8px;">ASPM_TOKEN={{ newly_created_token }}</pre>
+</div>
+{% endif %}
+
+{% if user.role in ['admin', 'appsec'] %}
+<div class="card">
+  <h2>Register Repository</h2>
+  <form method="post" action="/repositories" class="form-inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+    <label>Full Name (org/repo)
+      <input type="text" name="full_name" required placeholder="bytedump/my-service" />
+    </label>
+    <label>Criticality
+      <select name="criticality">
+        <option value="critical">critical</option>
+        <option value="high">high</option>
+        <option value="medium" selected>medium</option>
+        <option value="low">low</option>
+      </select>
+    </label>
+    <label>Exposure
+      <select name="exposure">
+        <option value="internal" selected>internal</option>
+        <option value="restricted">restricted</option>
+        <option value="internet_facing">internet_facing</option>
+      </select>
+    </label>
+    <label>Owner Team
+      <input type="text" name="owner_team" value="platform" />
+    </label>
+    <button type="submit" class="btn btn-primary">Add Repository</button>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th>Repository</th><th>Criticality</th><th>Exposure</th><th>Owner Team</th><th>Quality Gate Policy</th><th>Ingestion Token</th></tr>
+    </thead>
+    <tbody>
+      {% for r in repos %}
+      <tr>
+        <td><strong>{{ r.full_name }}</strong><div class="muted mono" style="font-size:0.78rem;">branch: {{ r.default_branch }}</div></td>
+        <td><span class="badge badge-{{ r.criticality }}">{{ r.criticality }}</span></td>
+        <td><span class="badge badge-info">{{ r.exposure }}</span></td>
+        <td>{{ r.owner_team }}</td>
+        <td>{{ r.policy.name if r.policy else 'Default' }}</td>
+        <td>
+          {% if user.role in ['admin', 'appsec'] %}
+          <form method="post" action="/repositories/{{ r.id }}/tokens" style="display:flex; gap:6px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+            <input type="text" name="name" value="github-actions" style="max-width:140px; margin:0;" />
+            <button type="submit" class="btn btn-sm">Issue Token</button>
+          </form>
+          {% else %}
+          <span class="muted">Admin/AppSec only</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No repositories registered yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

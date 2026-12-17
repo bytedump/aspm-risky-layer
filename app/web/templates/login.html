@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign In — ASPM Risky Layer{% endblock %}
+{% block auth_content %}
+<h1 style="margin-top:0;">ASPM Risky Layer</h1>
+<p class="subtitle" style="margin-bottom:16px;">Intranet Security Posture Console — Sign in with your corporate account.</p>
+<form method="post" action="/login">
+  <label>Username
+    <input type="text" name="username" required autofocus />
+  </label>
+  <label>Password
+    <input type="password" name="password" required />
+  </label>
+  <button type="submit" class="btn btn-primary" style="width:100%; margin-top:6px;">Sign In</button>
+</form>
+<p class="muted" style="font-size:0.8rem; margin-top:16px;">
+  Open registration is disabled. Contact your Admin or AppSec lead for account provisioning.
+</p>
+{% endblock %}

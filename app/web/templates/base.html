@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}ASPM Risky Layer{% endblock %}</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+{% if user %}
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      ASPM Risky Layer
+      <span>Intranet Security Console</span>
+    </div>
+    <a class="nav-link {% if active_nav == 'dashboard' %}active{% endif %}" href="/">Overview &amp; Posture</a>
+    <a class="nav-link {% if active_nav == 'events' %}active{% endif %}" href="/events">Git &amp; Actions Activity</a>
+    <a class="nav-link {% if active_nav == 'findings' %}active{% endif %}" href="/findings">Findings &amp; AI Triage</a>
+    <a class="nav-link {% if active_nav == 'repositories' %}active{% endif %}" href="/repositories">Repositories &amp; Tokens</a>
+    <a class="nav-link {% if active_nav == 'policies' %}active{% endif %}" href="/policies">Quality Gate Rules</a>
+    <a class="nav-link {% if active_nav == 'exceptions' %}active{% endif %}" href="/exceptions">Risk Exceptions</a>
+    <a class="nav-link {% if active_nav == 'security' %}active{% endif %}" href="/account/security">My Account &amp; 2FA</a>
+    {% if user.role in ['admin', 'appsec'] %}
+    <a class="nav-link {% if active_nav == 'admin' %}active{% endif %}" href="/admin">Admin, Storage &amp; Audit</a>
+    {% endif %}
+
+    <div class="sidebar-footer">
+      <div><strong>{{ user.username }}</strong> <span class="badge badge-low">{{ user.role }}</span></div>
+      <div style="margin-top:4px;">2FA: <strong>{{ user.two_factor_method }}</strong></div>
+      <form method="post" action="/logout" style="margin-top:10px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-sm" style="width:100%;">Sign Out</button>
+      </form>
+    </div>
+  </aside>
+  <main class="main">
+    {% if flash_error %}<div class="alert alert-error">{{ flash_error }}</div>{% endif %}
+    {% if flash_success %}<div class="alert alert-success">{{ flash_success }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<div class="auth-shell">
+  <div class="card auth-card">
+    {% if flash_error %}<div class="alert alert-error">{{ flash_error }}</div>{% endif %}
+    {% if flash_success %}<div class="alert alert-success">{{ flash_success }}</div>{% endif %}
+    {% block auth_content %}{% endblock %}
+  </div>
+</div>
+{% endif %}
+</body>
+</html>

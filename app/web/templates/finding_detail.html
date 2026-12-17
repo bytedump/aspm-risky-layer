@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Finding #{{ finding.id }} — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>#{{ finding.id }} — {{ finding.title }}</h1>
+    <p class="subtitle mono">
+      {{ finding.repository.full_name }} · {{ finding.tool_name }} ({{ finding.category }}) · Rule: {{ finding.rule_id }} · Fingerprint: {{ finding.fingerprint[:16] }}...
+    </p>
+  </div>
+  <div>
+    <span class="badge badge-{{ finding.severity }}">{{ finding.severity }}</span>
+    <span class="badge badge-{{ finding.status }}">{{ finding.status }}</span>
+    <span class="badge badge-low">Risk Score: {{ "%.1f"|format(finding.risk_score) }}/100</span>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Raw Scanner Evidence (Unmodified)</h2>
+    <p>{{ finding.description or 'No additional scanner description provided.' }}</p>
+    <table>
+      <tbody>
+        <tr><th>Location</th><td class="mono">{{ finding.file_path or '-' }}{% if finding.line_start %}:{{ finding.line_start }}{% endif %}</td></tr>
+        <tr><th>CVE / CWE</th><td class="mono">{{ finding.cve_id or '-' }} / {{ finding.cwe_id or '-' }}</td></tr>
+        <tr><th>CVSS / EPSS / KEV</th><td class="mono">CVSS: {{ finding.cvss_score or '-' }} | EPSS: {{ finding.epss_score or '-' }} | KEV: {{ 'YES' if finding.is_kev else 'No' }}</td></tr>
+        {% if finding.package_name %}
+        <tr><th>Package (SBOM/SCA)</th><td class="mono">{{ finding.package_name }} @ {{ finding.package_version }} (status: {{ finding.package_status }}, fix: {{ finding.fixed_version or 'N/A' }})</td></tr>
+        {% endif %}
+        <tr><th>Occurrences</th><td>Seen {{ finding.occurrence_count }} time(s) · First: {{ finding.first_seen_at.strftime('%Y-%m-%d %H:%M UTC') }}</td></tr>
+      </tbody>
+    </table>
+    {% if finding.code_snippet %}
+    <h3 style="margin-top:16px;">Sanitized Code Snippet (Secrets Redacted)</h3>
+    <pre>{{ finding.code_snippet }}</pre>
+    {% endif %}
+    <details style="margin-top:12px;">
+      <summary style="cursor:pointer; color:var(--accent);">Inspect Raw Normalized JSON Payload</summary>
+      <pre>{{ raw_pretty }}</pre>
+    </details>
+  </div>
+
+  <div class="card">
+    <div class="page-header" style="margin-bottom:10px;">
+      <h2>AI Pre-Triage (Advisory Only)</h2>
+      <form method="post" action="/findings/{{ finding.id }}/ai-triage">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-primary btn-sm">Run / Refresh AI Triage</button>
+      </form>
+    </div>
+    <p class="muted" style="font-size:0.82rem; margin-top:0;">
+      AI assists human reviewers with pre-triage and duplicate hints. It never deletes raw evidence or controls Quality Gate pass/fail.
+    </p>
+    {% if latest_ai %}
+      <div style="margin:12px 0;">
+        <span class="badge badge-low">{{ latest_ai.verdict }}</span>
+        <span class="badge badge-info">Confidence: {{ (latest_ai.confidence * 100)|round|int }}%</span>
+        <span class="badge badge-neutral">{{ latest_ai.provider }} / {{ latest_ai.model_name }}</span>
+      </div>
+      <h3>Reasoning</h3>
+      <p>{{ latest_ai.reasoning }}</p>
+      <h3>Suggested Remediation</h3>
+      <pre>{{ latest_ai.suggested_fix or 'None provided.' }}</pre>
+      {% if latest_ai.duplicate_group_hint %}
+      <p class="muted mono" style="font-size:0.82rem;">Duplicate cluster hint: <strong>{{ latest_ai.duplicate_group_hint }}</strong></p>
+      {% endif %}
+      <div style="margin-top:14px; display:flex; gap:8px; align-items:center;">
+        <span class="muted" style="font-size:0.82rem;">Human Review ({{ latest_ai.human_agreement }}):</span>
+        <form method="post" action="/findings/{{ finding.id }}/ai-feedback">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="agreement" value="agreed" />
+          <button type="submit" class="btn btn-sm">Agree</button>
+        </form>
+        <form method="post" action="/findings/{{ finding.id }}/ai-feedback">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <input type="hidden" name="agreement" value="disagreed" />
+          <button type="submit" class="btn btn-danger btn-sm">Disagree</button>
+        </form>
+      </div>
+    {% else %}
+      <p class="muted">No AI pre-triage yet. Click "Run / Refresh AI Triage" to analyze with the configured provider.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Human Triage &amp; Status Transition</h2>
+    <form method="post" action="/findings/{{ finding.id }}/status">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <label>New Status
+        <select name="status">
+          {% for st in ['new', 'triaging', 'confirmed', 'fixed', 'false_positive'] %}
+          <option value="{{ st }}" {% if finding.status == st %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Justification / Comment
+        <textarea name="comment" rows="2" placeholder="Explain triage decision or fix commit..."></textarea>
+      </label>
+      <button type="submit" class="btn btn-primary">Update Status</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Request Risk-Acceptance Exception</h2>
+    <p class="muted" style="font-size:0.82rem; margin-top:0;">
+      Requires formal justification, expiration date, and approval by a separate AppSec/Admin user (self-approval is blocked).
+    </p>
+    <form method="post" action="/findings/{{ finding.id }}/exceptions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <label>Justification
+        <textarea name="justification" rows="2" required minlength="5" placeholder="Compensating controls or remediation timeline..."></textarea>
+      </label>
+      <label>Expires In (Days)
+        <input type="number" name="expires_days" value="30" min="1" max="365" required />
+      </label>
+      <button type="submit" class="btn">Submit Exception Request</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Activity Timeline</h2>
+  <table>
+    <thead><tr><th>Time (UTC)</th><th>Event</th><th>Transition</th><th>Comment</th></tr></thead>
+    <tbody>
+      {% for ev in finding.events %}
+      <tr>
+        <td class="muted mono">{{ ev.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{{ ev.event_type }}</td>
+        <td class="mono">{{ ev.old_status }} &rarr; {{ ev.new_status }}</td>
+        <td>{{ ev.comment }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">No manual triage events yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

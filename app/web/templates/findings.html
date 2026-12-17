@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Findings &amp; AI Triage — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Security Findings</h1>
+    <p class="subtitle">Deduplicated findings across SAST, SCA/SBOM, Secrets, Containers, IaC, and DAST. Raw evidence is always preserved.</p>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" action="/findings" class="form-inline">
+    <label>Repository
+      <select name="repository_id">
+        <option value="">All</option>
+        {% for r in repos %}
+        <option value="{{ r.id }}" {% if filters.repository_id == r.id %}selected{% endif %}>{{ r.full_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Severity
+      <select name="severity">
+        <option value="">All</option>
+        {% for s in ['critical', 'high', 'medium', 'low', 'info'] %}
+        <option value="{{ s }}" {% if filters.severity == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Category
+      <select name="category">
+        <option value="">All</option>
+        {% for c in ['secrets', 'sast', 'sca', 'container', 'iac', 'dast', 'sbom'] %}
+        <option value="{{ c }}" {% if filters.category == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Status
+      <select name="status">
+        <option value="">All</option>
+        {% for st in ['new', 'triaging', 'confirmed', 'fixed', 'false_positive', 'risk_accepted'] %}
+        <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">Filter</button>
+  </form>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr><th>Risk</th><th>Severity</th><th>Title &amp; Location</th><th>Tool / Cat</th><th>CVE / Pkg</th><th>Status</th><th>AI Pre-Triage</th></tr>
+    </thead>
+    <tbody>
+      {% for f in findings %}
+      <tr>
+        <td><strong>{{ "%.1f"|format(f.risk_score) }}</strong></td>
+        <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span>{% if f.is_kev %} <span class="badge badge-critical">KEV</span>{% endif %}</td>
+        <td>
+          <a href="/findings/{{ f.id }}"><strong>{{ f.title }}</strong></a>
+          <div class="muted mono" style="font-size:0.78rem;">{{ f.repository.full_name }} · {{ f.file_path }}{% if f.line_start %}:{{ f.line_start }}{% endif %} (seen {{ f.occurrence_count }}x)</div>
+        </td>
+        <td>{{ f.tool_name }} <span class="badge badge-info">{{ f.category }}</span></td>
+        <td class="mono" style="font-size:0.8rem;">
+          {% if f.cve_id %}<div>{{ f.cve_id }}</div>{% endif %}
+          {% if f.package_name %}<div>{{ f.package_name }} {{ f.package_version }}</div>{% endif %}
+          {% if f.package_status in ['outdated', 'orphan'] %}<span class="badge badge-warn">{{ f.package_status }}</span>{% endif %}
+        </td>
+        <td><span class="badge badge-{{ f.status }}">{{ f.status }}</span></td>
+        <td>
+          {% if f.ai_triages %}
+            <span class="badge badge-low">{{ f.ai_triages[0].verdict }}</span>
+            <div class="muted" style="font-size:0.76rem;">{{ (f.ai_triages[0].confidence * 100)|round|int }}% ({{ f.ai_triages[0].provider }})</div>
+          {% else %}
+            <span class="muted">Not triaged</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">No findings match these filters.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

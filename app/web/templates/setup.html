@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Initial Setup — ASPM Risky Layer{% endblock %}
+{% block auth_content %}
+<h1 style="margin-top:0;">Initial Admin Bootstrap</h1>
+<p class="subtitle" style="margin-bottom:16px;">
+  Create the first administrator account for this intranet instance. This page permanently locks once completed.
+</p>
+<form method="post" action="/setup">
+  <label>Username
+    <input type="text" name="username" required minlength="3" placeholder="admin" />
+  </label>
+  <label>Full Name
+    <input type="text" name="full_name" required minlength="2" placeholder="Security Administrator" />
+  </label>
+  <label>Corporate Email
+    <input type="email" name="email" required placeholder="admin@corp.local" />
+  </label>
+  <label>Password (min 10 characters)
+    <input type="password" name="password" required minlength="10" />
+  </label>
+  <button type="submit" class="btn btn-primary" style="width:100%; margin-top:6px;">
+    Create Administrator Account
+  </button>
+</form>
+{% endblock %}

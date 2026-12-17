@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}My Account &amp; 2FA — ASPM Risky Layer{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Account Security &amp; Two-Factor Authentication (2FA)</h1>
+    <p class="subtitle">Protect your corporate intranet session using an offline Authenticator App (TOTP) or 6-digit Email OTP.</p>
+  </div>
+</div>
+
+{% if recovery_codes %}
+<div class="alert alert-warn">
+  <strong>Save your one-time recovery codes in a password manager — they are shown only once:</strong>
+  <pre style="margin-top:8px;">{{ recovery_codes | join('   ') }}</pre>
+</div>
+{% endif %}
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Authenticator App (TOTP — Recommended for Intranet)</h2>
+    <p class="muted">Works 100% offline with Google Authenticator, Microsoft Authenticator, or Authy.</p>
+    <p>Current 2FA method: <span class="badge badge-low">{{ user.two_factor_method }}</span></p>
+
+    {% if totp_qr_svg %}
+      <div class="qr-box">{{ totp_qr_svg | safe }}</div>
+      <p class="mono" style="font-size:0.82rem; margin-top:10px;">Manual secret: <strong>{{ totp_secret }}</strong></p>
+      <form method="post" action="/account/security/totp/enable" style="margin-top:12px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <label>Enter 6-digit code from your app to activate
+          <input type="text" name="code" required placeholder="123456" />
+        </label>
+        <button type="submit" class="btn btn-primary">Activate Authenticator 2FA</button>
+      </form>
+    {% else %}
+      <form method="post" action="/account/security/totp/setup">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <button type="submit" class="btn btn-primary">Generate TOTP QR Code</button>
+      </form>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Email 6-Digit OTP &amp; Reset</h2>
+    <p class="muted">Uses your organization's configured SMTP server to deliver a 10-minute 6-digit verification code.</p>
+    <form method="post" action="/account/security/email/enable" style="margin-bottom:14px;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="btn">Enable Email OTP 2FA</button>
+    </form>
+
+    {% if user.two_factor_method != 'none' %}
+    <form method="post" action="/account/security/2fa/disable">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="btn btn-danger">Disable 2FA</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
