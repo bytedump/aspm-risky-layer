@@ -22,6 +22,7 @@ from app.api.dependencies import (
 )
 from app.core.config import Settings
 from app.core.security import (
+    SlidingWindowRateLimiter,
     build_totp_provisioning_uri,
     consume_recovery_code,
     create_csrf_token,
@@ -107,6 +108,26 @@ def _render(
 def _unauth_redirect(db: Session) -> RedirectResponse:
     users_count = db.scalar(select(func.count(User.id))) or 0
     return RedirectResponse("/setup" if users_count == 0 else "/login", status_code=303)
+
+
+def _get_web_login_limiter(request: Request, settings: Settings) -> SlidingWindowRateLimiter:
+    limiter: SlidingWindowRateLimiter | None = getattr(request.app.state, "login_limiter", None)
+    if limiter is None:
+        limiter = SlidingWindowRateLimiter(
+            max_requests=settings.rate_limit_login_per_minute, window_seconds=60
+        )
+        request.app.state.login_limiter = limiter
+    return limiter
+
+
+def _get_web_finding_checked(db: Session, finding_id: int, user: User) -> Finding:
+    finding = db.get(Finding, finding_id)
+    if finding is None:
+        raise HTTPException(status_code=404, detail="Finding not found.")
+    repo_ids = get_accessible_repository_ids(db, user)
+    if repo_ids is not None and finding.repository_id not in repo_ids:
+        raise HTTPException(status_code=403, detail="Access denied to this repository.")
+    return finding
 
 
 def _issue_session_redirect(url: str, user: User, settings: Settings) -> RedirectResponse:
@@ -196,6 +217,13 @@ def login_submit(
     settings: Settings = Depends(get_app_settings),
 ) -> Response:
     ip = get_client_ip(request)
+    if not _get_web_login_limiter(request, settings).allow(f"login:{ip}"):
+        return _render(
+            request,
+            "login.html",
+            {"flash_error": "Too many login attempts. Please wait a minute."},
+            status_code=429,
+        )
     user = db.scalar(select(User).where(User.username == username.strip().lower()))
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
         record_audit(db, action="auth.login_failed", actor_username=username, ip_address=ip)
@@ -249,6 +277,14 @@ def verify_2fa_submit(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
 ) -> Response:
+    ip = get_client_ip(request)
+    if not _get_web_login_limiter(request, settings).allow(f"2fa:{ip}"):
+        return _render(
+            request,
+            "verify_2fa.html",
+            {"method": "totp", "flash_error": "Too many 2FA attempts. Please wait a minute."},
+            status_code=429,
+        )
     raw = request.cookies.get(PENDING_2FA_COOKIE_NAME)
     pending = decode_session_token(raw, settings.secret_key, max_age=600) if raw else None
     if not pending:
@@ -332,6 +368,10 @@ def dashboard_page(
         repo_stmt = repo_stmt.where(Repository.id.in_(repo_ids or [-1]))
 
     exc_stmt = select(func.count(FindingException.id)).where(FindingException.status == "pending")
+    if repo_ids is not None:
+        exc_stmt = exc_stmt.join(Finding, FindingException.finding_id == Finding.id).where(
+            Finding.repository_id.in_(repo_ids or [-1])
+        )
 
     findings_stmt = (
         select(Finding)
@@ -523,9 +563,7 @@ def finding_status_submit(
         return _unauth_redirect(db)
     _check_csrf(request, csrf_token, settings)
 
-    finding = db.get(Finding, finding_id)
-    if finding is None:
-        raise HTTPException(status_code=404, detail="Finding not found.")
+    finding = _get_web_finding_checked(db, finding_id, user)
     if status in {"new", "triaging", "confirmed", "fixed", "false_positive"}:
         old = finding.status
         finding.status = status
@@ -556,12 +594,11 @@ def finding_ai_triage_submit(
         return _unauth_redirect(db)
     _check_csrf(request, csrf_token, settings)
 
-    finding = db.get(Finding, finding_id)
-    if finding is not None:
-        try:
-            run_ai_triage(db, finding, settings, force_refresh=True)
-        except (ExternalAIBlockedError, AIProviderError):
-            pass
+    finding = _get_web_finding_checked(db, finding_id, user)
+    try:
+        run_ai_triage(db, finding, settings, force_refresh=True)
+    except (ExternalAIBlockedError, AIProviderError):
+        pass
     return RedirectResponse(f"/findings/{finding_id}", status_code=303)
 
 
@@ -579,9 +616,10 @@ def finding_ai_feedback_submit(
         return _unauth_redirect(db)
     _check_csrf(request, csrf_token, settings)
 
+    finding = _get_web_finding_checked(db, finding_id, user)
     latest = db.scalar(
         select(AITriage)
-        .where(AITriage.finding_id == finding_id)
+        .where(AITriage.finding_id == finding.id)
         .order_by(AITriage.created_at.desc())
     )
     if latest and agreement in {"agreed", "disagreed"}:
@@ -605,9 +643,7 @@ def finding_exception_submit(
         return _unauth_redirect(db)
     _check_csrf(request, csrf_token, settings)
 
-    finding = db.get(Finding, finding_id)
-    if finding is None:
-        raise HTTPException(status_code=404, detail="Finding not found.")
+    finding = _get_web_finding_checked(db, finding_id, user)
     exc = FindingException(
         finding_id=finding.id,
         requested_by_id=user.id,
@@ -802,9 +838,13 @@ def exceptions_page(
 ) -> Response:
     if user is None:
         return _unauth_redirect(db)
-    exceptions = list(
-        db.scalars(select(FindingException).order_by(FindingException.created_at.desc()).limit(100))
-    )
+    repo_ids = get_accessible_repository_ids(db, user)
+    stmt = select(FindingException).order_by(FindingException.created_at.desc()).limit(100)
+    if repo_ids is not None:
+        stmt = stmt.join(Finding, FindingException.finding_id == Finding.id).where(
+            Finding.repository_id.in_(repo_ids or [-1])
+        )
+    exceptions = list(db.scalars(stmt))
     return _render(
         request,
         "exceptions.html",
