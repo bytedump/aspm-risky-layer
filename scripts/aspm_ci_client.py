@@ -29,6 +29,49 @@ def _post_json(url: str, token: str, payload: dict[str, object]) -> dict[str, ob
         return dict(json.loads(resp.read().decode("utf-8")))
 
 
+def _gate_badge(gate_status: str) -> str:
+    normalized = gate_status.strip().lower()
+    if normalized == "fail":
+        return "BLOCKED"
+    if normalized == "warn":
+        return "WARN"
+    return "PASSED"
+
+
+def build_public_safe_comment(gate_status: str) -> str:
+    """Build a minimal PR comment that omits vulnerability details for public repositories."""
+    badge = _gate_badge(gate_status)
+    return "\n".join(
+        [
+            f"## ASPM Risky Layer — Quality Gate: **{badge}**",
+            "",
+            f"- **Status:** `{badge}`",
+            "- Detailed security findings are intentionally omitted in `--public-safe` mode. "
+            "Review the private ASPM Risky Layer console for remediation details.",
+            "",
+            "_Deterministic Quality Gate evaluated by ASPM Risky Layer._",
+        ]
+    )
+
+
+def format_console_summary(result: dict[str, object], *, public_safe: bool) -> str:
+    gate_status = str(result.get("gate_status", "pass"))
+    if public_safe:
+        return (
+            f"[ASPM Risky Layer] quality_gate={_gate_badge(gate_status)} "
+            "(details redacted in --public-safe mode)"
+        )
+    return (
+        f"[ASPM Risky Layer] scan=#{result.get('scan_id')} tool={result.get('tool_name')} "
+        f"findings={result.get('findings_total')} (new={result.get('findings_new')}) "
+        f"gate={gate_status.upper()}"
+    )
+
+
+def _env_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Submit scanner results to ASPM Risky Layer")
     parser.add_argument("--aspm-url", default=os.environ.get("ASPM_URL", ""))
@@ -43,6 +86,15 @@ def main() -> int:
     parser.add_argument("--report", required=True, help="Path to SARIF or JSON scanner output")
     parser.add_argument("--run-ai", action="store_true")
     parser.add_argument("--comment-out", default="", help="Optional path to save PR markdown")
+    parser.add_argument(
+        "--public-safe",
+        action="store_true",
+        default=_env_truthy("ASPM_PUBLIC_SAFE"),
+        help=(
+            "Redact scanner names, finding counts, vulnerability details, and internal URLs "
+            "from stdout/stderr and PR comments (recommended for public repositories)."
+        ),
+    )
     args = parser.parse_args()
 
     if not args.aspm_url or not args.token or not args.repo:
@@ -75,23 +127,38 @@ def main() -> int:
             },
         )
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        print(f"ASPM ingestion HTTP {exc.code}: {body}", file=sys.stderr)
+        if args.public_safe:
+            print(
+                f"ASPM ingestion failed with HTTP {exc.code} "
+                "(response details suppressed in --public-safe mode).",
+                file=sys.stderr,
+            )
+        else:
+            body = exc.read().decode("utf-8", errors="replace")
+            print(f"ASPM ingestion HTTP {exc.code}: {body}", file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001
-        print(f"ASPM ingestion failed: {exc}", file=sys.stderr)
+        if args.public_safe:
+            print(
+                "ASPM ingestion failed (error details suppressed in --public-safe mode).",
+                file=sys.stderr,
+            )
+        else:
+            print(f"ASPM ingestion failed: {exc}", file=sys.stderr)
         return 2
 
     gate_status = str(result.get("gate_status", "pass"))
-    print(
-        f"[ASPM Risky Layer] scan=#{result.get('scan_id')} tool={result.get('tool_name')} "
-        f"findings={result.get('findings_total')} (new={result.get('findings_new')}) "
-        f"gate={gate_status.upper()}"
-    )
+    print(format_console_summary(result, public_safe=args.public_safe))
 
-    comment_md = str(result.get("pr_comment_markdown", ""))
-    if args.comment_out and comment_md:
-        Path(args.comment_out).write_text(comment_md, encoding="utf-8")
+    if args.comment_out:
+        if args.public_safe:
+            Path(args.comment_out).write_text(
+                build_public_safe_comment(gate_status), encoding="utf-8"
+            )
+        else:
+            comment_md = str(result.get("pr_comment_markdown", ""))
+            if comment_md:
+                Path(args.comment_out).write_text(comment_md, encoding="utf-8")
 
     if gate_status == "fail":
         print("Deterministic Quality Gate BLOCKED this change.", file=sys.stderr)
