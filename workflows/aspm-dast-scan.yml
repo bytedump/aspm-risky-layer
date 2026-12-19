@@ -1,6 +1,12 @@
 # Dedicated DAST workflow for target web applications (OWASP ZAP + Nuclei).
 # Runs against an ephemeral container started inside the runner OR a staging URL
 # so developers never have to install or run DAST scanners locally.
+#
+# SECURITY WARNING (Public vs. Private Repositories):
+#   - Use `runs-on: self-hosted` ONLY on private/internal repositories.
+#   - For public repositories, switch to `runs-on: ubuntu-latest` and keep raw DAST
+#     details inside the authenticated ASPM console (never dump exploit details in public logs).
+#   - See `docs/DEPLOY_INTRANET.md` for full guidance.
 
 name: ASPM Risky Layer — DAST Pipeline (OWASP ZAP & Nuclei)
 

@@ -49,7 +49,7 @@ Copy the drop-in workflows from [`workflows/`](workflows/) into your target repo
 - [`workflows/aspm-security-scan.yml`](workflows/aspm-security-scan.yml) — SAST (Semgrep, Bandit), SCA/SBOM/Outdated (Trivy, OSV-Scanner, pip-audit), Secrets (Gitleaks), Container/IaC (Trivy, Hadolint, Checkov).
 - [`workflows/aspm-dast-scan.yml`](workflows/aspm-dast-scan.yml) — Dedicated DAST pipeline (OWASP ZAP & Nuclei) targeting ephemeral containers or staging URLs.
 
-See [`docs/DEPLOY_INTRANET.md`](docs/DEPLOY_INTRANET.md) for Self-Hosted Runner setup and intranet hardening.
+See [`docs/DEPLOY_INTRANET.md`](docs/DEPLOY_INTRANET.md) for Self-Hosted Runner setup, intranet hardening, and mandatory **Public vs. Private repository** security rules (including why `self-hosted` runners must **never** be used on public repositories and how to handle private-to-public repo conversions safely).
 
 ## Local Development & Verification
 

@@ -3,6 +3,13 @@
 # and configure GitHub Actions Secrets:
 #   - ASPM_URL   (e.g. https://aspm.corp.local when using a Self-Hosted Runner)
 #   - ASPM_TOKEN (scoped ingestion token generated in ASPM Risky Layer)
+#
+# SECURITY WARNING (Public vs. Private Repositories):
+#   - Private/internal repos: `runs-on: self-hosted` inside your intranet is recommended.
+#   - Public repos: NEVER use `self-hosted` runners (untrusted fork PRs risk intranet RCE).
+#     Switch `runs-on` to `ubuntu-latest`, avoid printing raw vulnerability details in public
+#     logs/PR comments, and never run untrusted PR code under `pull_request_target`.
+#   - See `docs/DEPLOY_INTRANET.md` for the full Public vs. Private threat model.
 
 name: ASPM Risky Layer — Comprehensive Security Pipeline
 

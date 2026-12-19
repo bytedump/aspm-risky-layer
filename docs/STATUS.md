@@ -22,3 +22,4 @@
 - [x] REST API, GitHub Events/Webhooks & HTMX + Jinja2 Security Console
 - [x] Reusable GitHub Actions workflows, hardened Dockerfile, Compose & `scripts/seed_demo.py`
 - [x] End-to-end verification (pytest, ruff, mypy, bandit, live Docker + Postgres) & GitHub publication
+- [x] Post-audit web RBAC anti-IDOR hardening, shared login rate limiting (PR #8), and Public vs. Private repository threat-model documentation
