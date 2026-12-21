@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.triage_service import enqueue_ai_triage_job, process_pending_ai_jobs
@@ -15,7 +15,7 @@ from app.domain.quality_gate import (
     evaluate_quality_gate,
 )
 from app.domain.scoring import RiskContext, calculate_risk_score
-from app.ingestion.parsers import parse_scanner_report
+from app.ingestion.parsers import detect_scanner_tool, parse_scanner_report
 from app.models.entities import (
     AuditLog,
     Finding,
@@ -117,13 +117,29 @@ def build_pr_comment_markdown(
     decision: GateDecision,
     findings_total: int,
     findings_new: int,
+    expose_details: bool = False,
 ) -> str:
+    """Build PR comment markdown (strictly redacted by default to avoid GitHub leaks)."""
     if decision.status == "fail":
         badge = "BLOCKED"
     elif decision.status == "warn":
         badge = "WARN"
     else:
         badge = "PASSED"
+
+    if not expose_details:
+        return "\n".join(
+            [
+                f"## ASPM Risky Layer — Quality Gate: **{badge}**",
+                "",
+                f"- **Status:** `{badge}`",
+                "- Security findings and technical details are intentionally withheld from GitHub. "
+                "Sign in to the private ASPM Risky Layer dashboard to view findings "
+                "and remediation guidance.",
+                "",
+                "_Deterministic Quality Gate evaluated by ASPM Risky Layer._",
+            ]
+        )
 
     lines = [
         f"## ASPM Risky Layer — Quality Gate: **{badge}**",
@@ -169,8 +185,8 @@ def ingest_scan_report(
     tool_hint: str,
     run_ai_triage_now: bool,
     settings: Settings,
-) -> tuple[Scan, GateDecision, str]:
-    """Ingest, normalize, deduplicate, score, and evaluate deterministic Quality Gate."""
+) -> tuple[Scan, GateDecision, str, int]:
+    """Ingest, deduplicate, auto-resolve fixed findings, score, and evaluate Quality Gate."""
     payload_bytes = len(raw_payload.encode("utf-8"))
     if payload_bytes > settings.max_ingest_payload_bytes:
         raise ValueError(
@@ -181,7 +197,14 @@ def ingest_scan_report(
     normalized = parse_scanner_report(
         raw_payload, format_hint=format_hint, tool_hint=tool_hint
     )
-    inferred_tool = tool_hint or (normalized[0].tool_name if normalized else "unknown")
+    detected = detect_scanner_tool(
+        raw_payload, format_hint=format_hint, tool_hint=tool_hint
+    )
+    inferred_tool = (
+        detected
+        if detected != "unknown"
+        else (normalized[0].tool_name.lower() if normalized else "unknown")
+    )
     inferred_category = normalized[0].category if normalized else "sast"
 
     now = datetime.now(UTC)
@@ -326,12 +349,62 @@ def ingest_scan_report(
         gate_inputs, gate_rules, baseline_mode=policy.baseline_mode
     )
 
+    # Non-destructive auto-resolution on the default branch:
+    # Findings from the same scanner no longer present in the new clean scan transition to `fixed`
+    # while keeping 100% of historical scan logs, raw payloads, and immutable FindingEvents.
+    auto_resolved_count = 0
+    if scan.branch == repo.default_branch and inferred_tool != "unknown":
+        open_for_tool = list(
+            db.scalars(
+                select(Finding).where(
+                    Finding.repository_id == repo.id,
+                    func.lower(Finding.tool_name) == inferred_tool.lower(),
+                    Finding.status.in_(("new", "triaging", "confirmed")),
+                )
+            )
+        )
+        for stale in open_for_tool:
+            if stale.fingerprint in seen_fps_in_scan:
+                continue
+            old_status = stale.status
+            stale.status = "fixed"
+            db.add(
+                FindingEvent(
+                    finding_id=stale.id,
+                    event_type="auto_resolved",
+                    old_status=old_status,
+                    new_status="fixed",
+                    comment=(
+                        f"No longer detected in scan #{scan.id} ({inferred_tool}) "
+                        f"on branch '{scan.branch}'."
+                    ),
+                )
+            )
+            auto_resolved_count += 1
+
     scan.findings_total = len(gate_inputs)
     scan.findings_new = new_count
     scan.gate_status = decision.status
-    scan.gate_summary_json = json.dumps(decision.to_summary_dict())
+    scan.gate_summary_json = json.dumps(
+        {**decision.to_summary_dict(), "auto_resolved_count": auto_resolved_count}
+    )
     db.commit()
     db.refresh(scan)
+
+    if auto_resolved_count > 0:
+        record_audit(
+            db,
+            action="findings.auto_resolved",
+            actor_username=scan.actor,
+            target_type="repository",
+            target_id=str(repo.id),
+            details={
+                "scan_id": scan.id,
+                "tool": inferred_tool,
+                "branch": scan.branch,
+                "resolved_count": auto_resolved_count,
+            },
+        )
 
     # Enqueue AI triage jobs for new findings (never blocks or alters Quality Gate)
     if settings.ai_provider != "none":
@@ -351,8 +424,9 @@ def ingest_scan_report(
         decision=decision,
         findings_total=scan.findings_total,
         findings_new=scan.findings_new,
+        expose_details=settings.github_pr_comment_expose_details,
     )
-    return scan, decision, comment_md
+    return scan, decision, comment_md, auto_resolved_count
 
 
 def parse_github_webhook_payload(

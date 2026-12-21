@@ -25,12 +25,14 @@
     <div class="kpi-value" style="color:var(--med);">{{ stats.medium }} <span style="font-size:1.1rem; color:var(--low);">/ {{ stats.low }}</span></div>
   </div>
   <div class="card" style="margin-bottom:0;">
-    <div class="kpi-label">Tracked Repositories</div>
-    <div class="kpi-value">{{ stats.repositories }}</div>
+    <div class="kpi-label">Resolved / Fixed (History)</div>
+    <div class="kpi-value" style="color:var(--ok);">
+      <a href="/findings?status=fixed" style="color:var(--ok);">{{ stats.fixed }}</a>
+    </div>
   </div>
   <div class="card" style="margin-bottom:0;">
-    <div class="kpi-label">Pending Risk Exceptions</div>
-    <div class="kpi-value" style="color:var(--accent);">{{ stats.pending_exceptions }}</div>
+    <div class="kpi-label">Repos / Pending Exceptions</div>
+    <div class="kpi-value">{{ stats.repositories }} <span style="font-size:1.1rem; color:var(--accent);">/ {{ stats.pending_exceptions }}</span></div>
   </div>
 </div>
 

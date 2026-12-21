@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     max_ingest_payload_bytes: int = 15 * 1024 * 1024  # 15 MiB
 
     github_webhook_secret: str = ""
+    # Privacy-first default: never expose vulnerability details in GitHub PR comments
+    github_pr_comment_expose_details: bool = False
 
     require_2fa_default: bool = False
     smtp_host: str = ""

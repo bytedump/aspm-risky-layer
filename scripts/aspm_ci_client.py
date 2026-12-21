@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Zero-dependency CLI client for GitHub Actions runners to submit reports to ASPM Risky Layer."""
+"""Zero-dependency CLI client for GitHub Actions runners to submit reports to ASPM Risky Layer.
+
+Privacy-first by default:
+- Never prints vulnerability titles, severities, scanner names, finding counts, file paths,
+  or internal ASPM URLs to GitHub logs or PR comments unless explicitly opted-in via
+  `--verbose-local` (or `ASPM_VERBOSE_LOCAL=true`) for local terminal debugging.
+"""
 
 from __future__ import annotations
 
@@ -39,15 +45,15 @@ def _gate_badge(gate_status: str) -> str:
 
 
 def build_public_safe_comment(gate_status: str) -> str:
-    """Build a minimal PR comment that omits vulnerability details for public repositories."""
+    """Build a minimal PR comment that withholds all vulnerability details from GitHub."""
     badge = _gate_badge(gate_status)
     return "\n".join(
         [
             f"## ASPM Risky Layer — Quality Gate: **{badge}**",
             "",
             f"- **Status:** `{badge}`",
-            "- Detailed security findings are intentionally omitted in `--public-safe` mode. "
-            "Review the private ASPM Risky Layer console for remediation details.",
+            "- Security findings and technical details are intentionally withheld from GitHub. "
+            "Sign in to the private ASPM Risky Layer dashboard to view findings and remediation guidance.",
             "",
             "_Deterministic Quality Gate evaluated by ASPM Risky Layer._",
         ]
@@ -59,12 +65,13 @@ def format_console_summary(result: dict[str, object], *, public_safe: bool) -> s
     if public_safe:
         return (
             f"[ASPM Risky Layer] quality_gate={_gate_badge(gate_status)} "
-            "(details redacted in --public-safe mode)"
+            "(details available only in the private ASPM dashboard)"
         )
+    resolved = result.get("findings_resolved", 0)
     return (
         f"[ASPM Risky Layer] scan=#{result.get('scan_id')} tool={result.get('tool_name')} "
-        f"findings={result.get('findings_total')} (new={result.get('findings_new')}) "
-        f"gate={gate_status.upper()}"
+        f"findings={result.get('findings_total')} (new={result.get('findings_new')}, "
+        f"resolved={resolved}) gate={gate_status.upper()}"
     )
 
 
@@ -89,13 +96,20 @@ def main() -> int:
     parser.add_argument(
         "--public-safe",
         action="store_true",
-        default=_env_truthy("ASPM_PUBLIC_SAFE"),
+        default=True,
+        help="Privacy-first redaction mode (enabled by default; retained for compatibility).",
+    )
+    parser.add_argument(
+        "--verbose-local",
+        action="store_true",
+        default=_env_truthy("ASPM_VERBOSE_LOCAL"),
         help=(
-            "Redact scanner names, finding counts, vulnerability details, and internal URLs "
-            "from stdout/stderr and PR comments (recommended for public repositories)."
+            "Opt-in detailed console/PR output for local terminal debugging ONLY. "
+            "Never enable in GitHub Actions workflows."
         ),
     )
     args = parser.parse_args()
+    private_mode = not bool(args.verbose_local)
 
     if not args.aspm_url or not args.token or not args.repo:
         print("Error: --aspm-url, --token, and --repo are required.", file=sys.stderr)
@@ -103,7 +117,7 @@ def main() -> int:
 
     report_path = Path(args.report)
     if not report_path.exists():
-        print(f"Warning: report file not found: {report_path}", file=sys.stderr)
+        print("Warning: scanner report file not found; skipping.", file=sys.stderr)
         return 0
 
     raw_payload = report_path.read_text(encoding="utf-8")
@@ -127,10 +141,10 @@ def main() -> int:
             },
         )
     except urllib.error.HTTPError as exc:
-        if args.public_safe:
+        if private_mode:
             print(
                 f"ASPM ingestion failed with HTTP {exc.code} "
-                "(response details suppressed in --public-safe mode).",
+                "(details suppressed — check the private ASPM dashboard).",
                 file=sys.stderr,
             )
         else:
@@ -138,9 +152,9 @@ def main() -> int:
             print(f"ASPM ingestion HTTP {exc.code}: {body}", file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001
-        if args.public_safe:
+        if private_mode:
             print(
-                "ASPM ingestion failed (error details suppressed in --public-safe mode).",
+                "ASPM ingestion failed (connection details suppressed — check the private ASPM dashboard).",
                 file=sys.stderr,
             )
         else:
@@ -148,10 +162,10 @@ def main() -> int:
         return 2
 
     gate_status = str(result.get("gate_status", "pass"))
-    print(format_console_summary(result, public_safe=args.public_safe))
+    print(format_console_summary(result, public_safe=private_mode))
 
     if args.comment_out:
-        if args.public_safe:
+        if private_mode:
             Path(args.comment_out).write_text(
                 build_public_safe_comment(gate_status), encoding="utf-8"
             )
