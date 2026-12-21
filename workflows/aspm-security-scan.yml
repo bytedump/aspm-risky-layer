@@ -4,11 +4,16 @@
 #   - ASPM_URL   (e.g. https://aspm.corp.local when using a Self-Hosted Runner)
 #   - ASPM_TOKEN (scoped ingestion token generated in ASPM Risky Layer)
 #
+# PRIVACY-FIRST BY DEFAULT:
+#   - All scanner console outputs are silenced (`>/dev/null 2>&1`) so raw findings
+#     NEVER appear in GitHub Actions logs.
+#   - `scripts/aspm_ci_client.py` emits only `PASSED` / `WARN` / `BLOCKED` by default.
+#     Detailed findings are visible ONLY to authenticated users inside the ASPM dashboard.
+#
 # SECURITY WARNING (Public vs. Private Repositories):
 #   - Private/internal repos: `runs-on: self-hosted` inside your intranet is recommended.
 #   - Public repos: NEVER use `self-hosted` runners (untrusted fork PRs risk intranet RCE).
-#     Switch `runs-on` to `ubuntu-latest`, avoid printing raw vulnerability details in public
-#     logs/PR comments, and never run untrusted PR code under `pull_request_target`.
+#     Switch `runs-on` to `ubuntu-latest` and never run untrusted PR code under `pull_request_target`.
 #   - See `docs/DEPLOY_INTRANET.md` for the full Public vs. Private threat model.
 
 name: ASPM Risky Layer — Comprehensive Security Pipeline
@@ -29,8 +34,8 @@ permissions:
 
 jobs:
   security-scanners:
-    name: SAST, SCA/SBOM, Secrets, Container & IaC -> ASPM Risky Layer
-    # Switch to `self-hosted` for closed corporate intranets (recommended)
+    name: Security Gate -> ASPM Risky Layer
+    # Switch to `ubuntu-latest` for public repositories; keep `self-hosted` ONLY on private repos.
     runs-on: self-hosted
 
     steps:
@@ -42,51 +47,54 @@ jobs:
       - name: Prepare report output directory
         run: mkdir -p .aspm-reports
 
-      - name: 1. Secrets Scan (Gitleaks JSON)
+      - name: 1. Secrets Scan (Silenced Logs)
         continue-on-error: true
         run: |
           if command -v gitleaks >/dev/null 2>&1; then
-            gitleaks detect --source . --report-format json --report-path .aspm-reports/gitleaks.json --no-banner --exit-code 0
+            gitleaks detect --source . --report-format json --report-path .aspm-reports/gitleaks.json --no-banner --exit-code 0 >/dev/null 2>&1 || true
           fi
 
-      - name: 2. SAST Scan (Semgrep SARIF)
+      - name: 2. SAST Scan (Silenced Logs)
         continue-on-error: true
         run: |
           if command -v semgrep >/dev/null 2>&1; then
-            semgrep scan --config auto --sarif --output .aspm-reports/semgrep.sarif . || true
+            semgrep scan --config auto --sarif --output .aspm-reports/semgrep.sarif . >/dev/null 2>&1 || true
           fi
 
-      - name: 3. Python SAST Scan (Bandit SARIF)
+      - name: 3. Python SAST Scan (Silenced Logs)
         continue-on-error: true
         run: |
           if command -v bandit >/dev/null 2>&1; then
-            bandit -r . -f sarif -o .aspm-reports/bandit.sarif || true
+            bandit -r . -f sarif -o .aspm-reports/bandit.sarif >/dev/null 2>&1 || true
           fi
 
-      - name: 4. SCA, Container, IaC & SBOM Scan (Trivy JSON + CycloneDX)
+      - name: 4. SCA, Container, IaC & SBOM Scan (Silenced Logs)
         continue-on-error: true
         run: |
           if command -v trivy >/dev/null 2>&1; then
-            trivy fs --scanners vuln,misconfig,secret --format json -o .aspm-reports/trivy-fs.json . || true
-            trivy fs --format cyclonedx -o .aspm-reports/sbom.cdx.json . || true
+            trivy fs --scanners vuln,misconfig,secret --format json -o .aspm-reports/trivy-fs.json . >/dev/null 2>&1 || true
+            trivy fs --format cyclonedx -o .aspm-reports/sbom.cdx.json . >/dev/null 2>&1 || true
             if [ -f Dockerfile ]; then
-              docker build -t target-app:aspm-scan . && \
-              trivy image --format json -o .aspm-reports/trivy-image.json target-app:aspm-scan || true
+              docker build -t target-app:aspm-scan . >/dev/null 2>&1 && \
+              trivy image --format json -o .aspm-reports/trivy-image.json target-app:aspm-scan >/dev/null 2>&1 || true
             fi
           fi
 
-      - name: 5. Dockerfile Best Practices (Hadolint JSON)
+      - name: 5. Dockerfile Best Practices (Silenced Logs)
         continue-on-error: true
         run: |
-          if [ -f Dockerfile ] && command -v hadolint >/dev/null 2>&1; then
-            hadolint -f json Dockerfile > .aspm-reports/hadolint.json || true
+          if command -v hadolint >/dev/null 2>&1; then
+            DOCKERFILES=$(find . -maxdepth 3 -name Dockerfile -not -path "./.git/*")
+            if [ -n "$DOCKERFILES" ]; then
+              hadolint -f json $DOCKERFILES > .aspm-reports/hadolint.json 2>/dev/null || true
+            fi
           fi
 
-      - name: 6. IaC Scan (Checkov SARIF)
+      - name: 6. IaC Scan (Silenced Logs)
         continue-on-error: true
         run: |
           if command -v checkov >/dev/null 2>&1; then
-            checkov -d . -o sarif --output-file-path .aspm-reports/checkov --soft-fail || true
+            checkov -d . -o sarif --output-file-path .aspm-reports/checkov --soft-fail >/dev/null 2>&1 || true
           fi
 
       - name: 7. Submit Reports to ASPM Risky Layer & Enforce Deterministic Quality Gate
@@ -98,7 +106,6 @@ jobs:
           GATE_FAILED=0
           for report in .aspm-reports/*.sarif .aspm-reports/*.json; do
             [ -f "$report" ] || continue
-            echo "Submitting $report to ASPM Risky Layer..."
             python3 scripts/aspm_ci_client.py \
               --aspm-url "$ASPM_URL" \
               --token "$ASPM_TOKEN" \
@@ -110,4 +117,5 @@ jobs:
               --report "$report" \
               --comment-out .aspm-reports/pr-comment.md || GATE_FAILED=1
           done
+          rm -rf .aspm-reports
           exit $GATE_FAILED

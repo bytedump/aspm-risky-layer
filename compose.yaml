@@ -25,7 +25,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "${APP_BIND_HOST:-0.0.0.0}:${APP_PORT:-8000}:8000"
     environment:
       APP_HOST: "0.0.0.0"
       APP_PORT: "8000"

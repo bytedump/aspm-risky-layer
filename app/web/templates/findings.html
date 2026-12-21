@@ -4,7 +4,12 @@
 <div class="page-header">
   <div>
     <h1>Security Findings</h1>
-    <p class="subtitle">Deduplicated findings across SAST, SCA/SBOM, Secrets, Containers, IaC, and DAST. Raw evidence is always preserved.</p>
+    <p class="subtitle">Deduplicated findings across SAST, SCA/SBOM, Secrets, Containers, IaC, and DAST. Fixed findings remain preserved in history.</p>
+  </div>
+  <div style="display:flex; gap:8px;">
+    <a href="/findings?status=open" class="btn btn-sm {% if filters.status == 'open' %}btn-primary{% endif %}">Open Only</a>
+    <a href="/findings?status=fixed" class="btn btn-sm {% if filters.status == 'fixed' %}btn-primary{% endif %}">Resolved / Fixed</a>
+    <a href="/findings" class="btn btn-sm {% if not filters.status %}btn-primary{% endif %}">All History</a>
   </div>
 </div>
 
@@ -37,6 +42,7 @@
     <label>Status
       <select name="status">
         <option value="">All</option>
+        <option value="open" {% if filters.status == 'open' %}selected{% endif %}>open (new/triaging/confirmed)</option>
         {% for st in ['new', 'triaging', 'confirmed', 'fixed', 'false_positive', 'risk_accepted'] %}
         <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>
         {% endfor %}

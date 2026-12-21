@@ -363,6 +363,10 @@ def dashboard_page(
             stmt = stmt.where(Finding.repository_id.in_(repo_ids or [-1]))
         return int(db.scalar(stmt) or 0)
 
+    fixed_stmt = select(func.count(Finding.id)).where(Finding.status == "fixed")
+    if repo_ids is not None:
+        fixed_stmt = fixed_stmt.where(Finding.repository_id.in_(repo_ids or [-1]))
+
     repo_stmt = select(func.count(Repository.id))
     if repo_ids is not None:
         repo_stmt = repo_stmt.where(Repository.id.in_(repo_ids or [-1]))
@@ -397,6 +401,7 @@ def dashboard_page(
                 "high": _count_sev("high"),
                 "medium": _count_sev("medium"),
                 "low": _count_sev("low"),
+                "fixed": int(db.scalar(fixed_stmt) or 0),
                 "repositories": int(db.scalar(repo_stmt) or 0),
                 "pending_exceptions": int(db.scalar(exc_stmt) or 0),
             },
@@ -488,7 +493,9 @@ def findings_page(
         stmt = stmt.where(Finding.severity == severity)
     if category:
         stmt = stmt.where(Finding.category == category)
-    if status:
+    if status == "open":
+        stmt = stmt.where(Finding.status.in_(("new", "triaging", "confirmed")))
+    elif status:
         stmt = stmt.where(Finding.status == status)
 
     return _render(

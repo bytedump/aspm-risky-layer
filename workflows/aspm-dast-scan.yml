@@ -2,10 +2,13 @@
 # Runs against an ephemeral container started inside the runner OR a staging URL
 # so developers never have to install or run DAST scanners locally.
 #
+# PRIVACY-FIRST BY DEFAULT:
+#   - Scanner stdout/stderr are silenced so raw DAST findings never leak in GitHub logs.
+#   - `scripts/aspm_ci_client.py` emits only the redacted Quality Gate status by default.
+#
 # SECURITY WARNING (Public vs. Private Repositories):
 #   - Use `runs-on: self-hosted` ONLY on private/internal repositories.
-#   - For public repositories, switch to `runs-on: ubuntu-latest` and keep raw DAST
-#     details inside the authenticated ASPM console (never dump exploit details in public logs).
+#   - For public repositories, switch to `runs-on: ubuntu-latest`.
 #   - See `docs/DEPLOY_INTRANET.md` for full guidance.
 
 name: ASPM Risky Layer — DAST Pipeline (OWASP ZAP & Nuclei)
@@ -25,7 +28,7 @@ permissions:
 
 jobs:
   dast-scan:
-    name: OWASP ZAP Baseline & Nuclei -> ASPM Risky Layer
+    name: DAST Security Gate -> ASPM Risky Layer
     runs-on: self-hosted
 
     steps:
@@ -35,22 +38,22 @@ jobs:
       - name: Prepare report output directory
         run: mkdir -p .aspm-dast-reports
 
-      - name: Run OWASP ZAP Baseline Scan (Docker)
+      - name: Run OWASP ZAP Baseline Scan (Silenced Logs)
         continue-on-error: true
         env:
           TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:8080' }}
         run: |
           docker run --rm --network host -v "$PWD/.aspm-dast-reports:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t "$TARGET_URL" -J zap-report.json -I || true
+            zap-baseline.py -t "$TARGET_URL" -J zap-report.json -I >/dev/null 2>&1 || true
 
-      - name: Run Nuclei DAST Templates
+      - name: Run Nuclei DAST Templates (Silenced Logs)
         continue-on-error: true
         env:
           TARGET_URL: ${{ inputs.target_url || 'http://127.0.0.1:8080' }}
         run: |
           if command -v nuclei >/dev/null 2>&1; then
-            nuclei -u "$TARGET_URL" -severity medium,high,critical -jsonl -o .aspm-dast-reports/nuclei.jsonl || true
+            nuclei -u "$TARGET_URL" -severity medium,high,critical -jsonl -o .aspm-dast-reports/nuclei.jsonl -silent >/dev/null 2>&1 || true
           fi
 
       - name: Submit DAST Reports to ASPM Risky Layer
@@ -70,4 +73,5 @@ jobs:
               --actor "${{ github.actor }}" \
               --report "$report" || GATE_FAILED=1
           done
+          rm -rf .aspm-dast-reports
           exit $GATE_FAILED

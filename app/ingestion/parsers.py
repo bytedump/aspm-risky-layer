@@ -719,6 +719,63 @@ def _load_json_or_jsonl(raw_payload: str) -> Any:
         return parsed_lines
 
 
+def detect_scanner_tool(
+    raw_payload: str,
+    *,
+    format_hint: str = "auto",
+    tool_hint: str = "",
+) -> str:
+    """Identify the scanner tool name even when a clean scan produces zero findings."""
+    if tool_hint.strip():
+        return tool_hint.strip().lower()
+    fmt = format_hint.strip().lower()
+    try:
+        data = _load_json_or_jsonl(raw_payload)
+    except ParseError:
+        return fmt if fmt not in {"", "auto"} else "unknown"
+
+    if isinstance(data, dict):
+        if fmt == "sarif" or ("runs" in data and "version" in data):
+            runs = data.get("runs") or []
+            if isinstance(runs, list) and runs and isinstance(runs[0], dict):
+                driver = (runs[0].get("tool") or {}).get("driver") or {}
+                name = str(driver.get("name") or "").strip().lower()
+                if name:
+                    return name
+            return "sarif"
+        if fmt == "trivy" or ("Results" in data and "SchemaVersion" in data):
+            return "trivy"
+        if fmt == "zap" or "site" in data:
+            return "owasp-zap"
+        if fmt == "cyclonedx" or data.get("bomFormat") == "CycloneDX":
+            return "sbom-cyclonedx"
+        if fmt == "osv" or (
+            "results" in data
+            and isinstance(data["results"], list)
+            and (not data["results"] or "packages" in data["results"][0])
+        ):
+            return "osv-scanner"
+        if fmt in {"pip-audit", "dependency-health"} or (
+            "packages" in data or "dependencies" in data
+        ):
+            return "pip-audit"
+        if "template-id" in data:
+            return "nuclei"
+    elif isinstance(data, list):
+        if data and isinstance(data[0], dict):
+            first = data[0]
+            if fmt == "gitleaks" or ("RuleID" in first and "File" in first):
+                return "gitleaks"
+            if fmt == "hadolint" or ("code" in first and "file" in first and "level" in first):
+                return "hadolint"
+            if fmt == "nuclei" or "template-id" in first:
+                return "nuclei"
+        if fmt not in {"", "auto"}:
+            return fmt
+
+    return fmt if fmt not in {"", "auto"} else "unknown"
+
+
 def parse_scanner_report(
     raw_payload: str,
     *,

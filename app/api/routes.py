@@ -512,7 +512,7 @@ def ingest_scan(
     api_token, _ = caller
     repo = _resolve_repo_for_ingest(db, body.repository.strip(), api_token)
     try:
-        scan, decision, comment_md = ingest_scan_report(
+        scan, decision, comment_md, resolved_count = ingest_scan_report(
             db,
             repo=repo,
             raw_payload=body.raw_payload,
@@ -539,6 +539,7 @@ def ingest_scan(
         "gate_status": scan.gate_status,
         "findings_total": scan.findings_total,
         "findings_new": scan.findings_new,
+        "findings_resolved": resolved_count,
         "gate_summary": decision.to_summary_dict(),
         "pr_comment_markdown": comment_md,
     }
